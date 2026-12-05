@@ -453,8 +453,9 @@ rvalue range to escape the range wrapper; \tcode{borrowed_nullable} permits
 the reference obtained by dereferencing an rvalue nullable to escape through
 \tcode{reference_or}.
 
-As with \tcode{borrowed_range}, an lvalue nullable is always safe to observe:
-the caller's object remains alive after the call. An rvalue must opt in via
+As with \tcode{borrowed_range}, an lvalue nullable is accepted whatever its
+type. An lvalue is an object the caller of \tcode{reference_or} named, and a
+reference into it is good for as long as that name is. An rvalue must opt in via
 \tcode{enable_borrowed_nullable}. Raw pointers opt in because destroying a
 pointer does not destroy its pointee. \tcode{optional<T\&>} and
 \tcode{expected<T\&, E>} opt in because they store references and destroying
@@ -482,7 +483,31 @@ value_or(lookup(key), fallback);     // produce a value instead
 
 A program-defined nullable may
 specialize \tcode{enable_borrowed_nullable} to \tcode{true} when destruction
-of the nullable cannot invalidate the result of dereferencing it.
+of the nullable cannot invalidate the result of dereferencing it. That is all
+the specialization promises. It does not say which other operations on an
+owning nullable end a reference into it: \tcode{reset}, \tcode{emplace},
+assignment, and being moved from are the nullable's own business, as they are
+for a reference obtained by \tcode{*m} directly.
+
+The value category of an argument stands in for whether the argument will
+still be there, and the stand-in is one function deep. A \tcode{const\&}
+parameter accepts a temporary and then is an lvalue:
+
+\begin{minted}[fontsize=\small]{c++}
+const string& get(const optional<string>& o, const string& d) {
+  return reference_or(o, d);             // o and d are lvalues here
+}
+
+const string& r = get(optional<string>{}, string("temporary"));
+                                         // r dangles
+\end{minted}
+
+\tcode{reference_or} refuses a nullable or an alternative that is a temporary
+at the call. It does not follow an argument back through a reference
+parameter, and no library function can: no type says how long a loan lasts.
+\tcode{borrowed_range} has the same limit, and so does \tcode{std::min}, which
+dangles in exactly this way. Compilers already warn about this wrapper
+(GCC's \tcode{-Wdangling-reference} does).
 
 \section{Exposition-only, or a named public concept?}
 

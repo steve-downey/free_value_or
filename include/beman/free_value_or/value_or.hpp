@@ -26,9 +26,17 @@ concept nullable = requires(const std::remove_reference_t<T>& t) {
     *(t);
 };
 
-// As with borrowed_range, an lvalue is safe to observe regardless of its
-// type. An rvalue nullable must opt in to promise that destroying the
-// nullable does not invalidate the object produced by dereferencing it.
+// As with borrowed_range, an lvalue is accepted regardless of its type: it
+// is an object the caller named, and a reference into it is good for as long
+// as that name is. That is a property of the call, not a lifetime guarantee:
+// a const& parameter is an lvalue that may be bound to a temporary, and
+// nothing here can follow the argument back through it.
+//
+// An rvalue nullable must opt in to promise that destroying the nullable
+// does not invalidate the object produced by dereferencing it. The promise
+// is about destruction only; it says nothing about which other operations
+// (reset, emplace, assignment, being moved from) end a reference into an
+// owning nullable.
 template <class T>
 inline constexpr bool enable_borrowed_nullable = false;
 
