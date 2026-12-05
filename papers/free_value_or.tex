@@ -18,8 +18,8 @@
 
 \begin{flushright}
   \begin{tabular}{ll}
-    Document \#: & P4270R1 \\
-    Date: & 2026-10-23 \\
+    Document \#: & D4270R2 \\
+    Date: & 2026-12-04 \\
     Project: & Programming Language C++ \\
     Audience: & LEWG
   \end{tabular}
@@ -42,6 +42,22 @@
 \chapter*{Changes Since Last Version}
 
 \begin{itemize}
+\item \textbf{R2}
+  \begin{itemize}
+  \item \tcode{value_or} and \tcode{or_invoke} on an rvalue nullable that is
+    not a \tcode{borrowed_nullable} mandate that the result is the payload's
+    own type. A mixed-type common type such as \tcode{string_view} could be a
+    view into a payload destroyed at the end of the full-expression. Lvalue
+    and borrowed nullables keep the mixed common type.
+  \item The reference implementation rejects an explicitly named reference
+    result for \tcode{value_or} and \tcode{or_invoke}, as it already did for
+    \tcode{or_construct}.
+  \item The guarantee of \tcode{borrowed_nullable} is stated as it is: an
+    lvalue is an object the caller named, not one known to outlive the
+    result, and a \tcode{const\&} parameter bound to a temporary is not
+    caught. \tcode{enable_borrowed_nullable} promises only that destroying
+    the nullable leaves the referent alone.
+  \end{itemize}
 \item \textbf{R1}
   \begin{itemize}
   \item Unified with \cite{P3413R0} at LEWG's request: Corentin Jabot joins as
@@ -1684,6 +1700,11 @@ wording feedback carried through that paper.
 \chapter{Document history}
 
 \begin{itemize}
+\item \textbf{R2} draft --- Closes a lifetime gap in the value-producing
+  functions: from a temporary owning nullable, \tcode{value_or} and
+  \tcode{or_invoke} return the payload type. States what
+  \tcode{borrowed_nullable} does and does not guarantee. See Changes Since
+  Last Version.
 \item \textbf{R1} 2026-10-23 --- Unified with \cite{P3413R0} following LEWG's
   Brno review, which asked for a single proposal. Corentin Jabot joins as
   co-author, and the members \tcode{value_or_construct} and

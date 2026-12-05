@@ -1,7 +1,7 @@
-#+TITLE: P4270R1 Free Value Or Else — design notes
+#+TITLE: D4270R2 Free Value Or Else — design notes
 #+AUTHOR: Steve Downey
 
-Working notes for P4270R1. The paper source is [[file:free_value_or.tex]].
+Working notes for D4270R2. The paper source is [[file:free_value_or.tex]].
 
 * Provenance
 
