@@ -26,9 +26,17 @@ concept nullable = requires(const std::remove_reference_t<T>& t) {
     *(t);
 };
 
-// As with borrowed_range, an lvalue is safe to observe regardless of its
-// type. An rvalue nullable must opt in to promise that destroying the
-// nullable does not invalidate the object produced by dereferencing it.
+// As with borrowed_range, an lvalue is accepted regardless of its type: it
+// is an object the caller named, and a reference into it is good for as long
+// as that name is. That is a property of the call, not a lifetime guarantee:
+// a const& parameter is an lvalue that may be bound to a temporary, and
+// nothing here can follow the argument back through it.
+//
+// An rvalue nullable must opt in to promise that destroying the nullable
+// does not invalidate the object produced by dereferencing it. The promise
+// is about destruction only; it says nothing about which other operations
+// (reset, emplace, assignment, being moved from) end a reference into an
+// owning nullable.
 template <class T>
 inline constexpr bool enable_borrowed_nullable = false;
 
@@ -86,6 +94,14 @@ inline constexpr bool reference_constructs_from_temporary_v =
 
 template <class To, class T>
 inline constexpr bool explicitly_convertible_from_deref_v = requires { static_cast<To>(*std::declval<T>()); };
+
+// A value result from a nullable that is not borrowed must be the payload's
+// own type. Any other type R, such as string_view for a string payload, may
+// refer into the payload, which an rvalue nullable destroys at the end of the
+// full-expression. An lvalue nullable is borrowed, so R is unrestricted.
+template <class R, class T>
+inline constexpr bool value_result_cannot_outlive_v =
+    borrowed_nullable<T> || std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>;
 } // namespace detail
 
 template <nullable T, class U, class R>
@@ -135,6 +151,12 @@ template <beman::free_value_or::nullable T,
           class U,
           class R = std::common_type_t<beman::free_value_or::deref_t<T>, U&&>>
 constexpr auto beman::free_value_or::value_or(T&& m, U&& u) -> R {
+    // R is a defaulted template parameter, so a caller can name it.
+    static_assert(!std::is_reference_v<R>,
+                  "value_or requires a non-reference result type; use reference_or for a reference result");
+    static_assert(beman::free_value_or::detail::value_result_cannot_outlive_v<R, T>,
+                  "value_or on an rvalue nullable that is not borrowed must return the payload type; name the "
+                  "nullable or convert the alternative to the payload type");
     return bool(m) ? static_cast<R>(*std::forward<T>(m)) : static_cast<R>(std::forward<U>(u));
 }
 
@@ -142,6 +164,11 @@ template <beman::free_value_or::nullable T,
           class I,
           class R = std::common_type_t<beman::free_value_or::deref_t<T>, std::invoke_result_t<I>>>
 constexpr auto beman::free_value_or::or_invoke(T&& m, I&& invocable) -> R {
+    // R is a defaulted template parameter, so a caller can name it.
+    static_assert(!std::is_reference_v<R>, "or_invoke requires a non-reference result type");
+    static_assert(beman::free_value_or::detail::value_result_cannot_outlive_v<R, T>,
+                  "or_invoke on an rvalue nullable that is not borrowed must return the payload type; name the "
+                  "nullable or return the payload type from the invocable");
     return bool(m) ? static_cast<R>(*std::forward<T>(m)) : static_cast<R>(std::forward<I>(invocable)());
 }
 

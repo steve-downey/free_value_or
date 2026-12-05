@@ -293,6 +293,30 @@ fvo_add_test(beman.free_value_or.tests.or_construct_constexpr or_construct_const
 # ---------------------------------------------------------------------------
 fvo_add_test(beman.free_value_or.tests.rvalue_nullable rvalue_nullable.test.cpp)
 
+# A value result from an rvalue nullable that is not borrowed must be the
+# payload type: any other common type, such as string_view, may refer into a
+# payload that dies with the temporary nullable.
+foreach(fn IN ITEMS value_or or_invoke)
+    fvo_add_compile_fail_test(
+        fvo.fail.${fn}_rvalue_view
+        ${fn}_rvalue_view_fail.test.cpp
+        "${fn} on an rvalue nullable that is not borrowed must return the payload type"
+    )
+endforeach()
+
+# R is a defaulted template parameter a caller can name; a reference there
+# would bypass every check reference_or makes.
+fvo_add_compile_fail_test(
+    fvo.fail.value_or_reference_result
+    value_or_reference_result_fail.test.cpp
+    "value_or requires a non-reference result type"
+)
+fvo_add_compile_fail_test(
+    fvo.fail.or_invoke_reference_result
+    or_invoke_reference_result_fail.test.cpp
+    "or_invoke requires a non-reference result type"
+)
+
 # ---------------------------------------------------------------------------
 # Step 07: optional<T&> tests using beman::optional (vendored).
 # FVO_HAS_OPTIONAL_REF=1 is injected by fvo_add_test, so the feature-gated
