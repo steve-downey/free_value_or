@@ -135,6 +135,9 @@ template <beman::free_value_or::nullable T,
           class U,
           class R = std::common_type_t<beman::free_value_or::deref_t<T>, U&&>>
 constexpr auto beman::free_value_or::value_or(T&& m, U&& u) -> R {
+    // R is a defaulted template parameter, so a caller can name it.
+    static_assert(!std::is_reference_v<R>,
+                  "value_or requires a non-reference result type; use reference_or for a reference result");
     return bool(m) ? static_cast<R>(*std::forward<T>(m)) : static_cast<R>(std::forward<U>(u));
 }
 
@@ -142,6 +145,8 @@ template <beman::free_value_or::nullable T,
           class I,
           class R = std::common_type_t<beman::free_value_or::deref_t<T>, std::invoke_result_t<I>>>
 constexpr auto beman::free_value_or::or_invoke(T&& m, I&& invocable) -> R {
+    // R is a defaulted template parameter, so a caller can name it.
+    static_assert(!std::is_reference_v<R>, "or_invoke requires a non-reference result type");
     return bool(m) ? static_cast<R>(*std::forward<T>(m)) : static_cast<R>(std::forward<I>(invocable)());
 }
 
