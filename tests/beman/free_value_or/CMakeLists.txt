@@ -293,6 +293,17 @@ fvo_add_test(beman.free_value_or.tests.or_construct_constexpr or_construct_const
 # ---------------------------------------------------------------------------
 fvo_add_test(beman.free_value_or.tests.rvalue_nullable rvalue_nullable.test.cpp)
 
+# A value result from an rvalue nullable that is not borrowed must be the
+# payload type: any other common type, such as string_view, may refer into a
+# payload that dies with the temporary nullable.
+foreach(fn IN ITEMS value_or or_invoke)
+    fvo_add_compile_fail_test(
+        fvo.fail.${fn}_rvalue_view
+        ${fn}_rvalue_view_fail.test.cpp
+        "${fn} on an rvalue nullable that is not borrowed must return the payload type"
+    )
+endforeach()
+
 # R is a defaulted template parameter a caller can name; a reference there
 # would bypass every check reference_or makes.
 fvo_add_compile_fail_test(

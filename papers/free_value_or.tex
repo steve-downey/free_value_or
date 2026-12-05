@@ -432,8 +432,10 @@ no longer be reproduced from its one-line statement.
 
 \tcode{nullable} says that an object can report whether dereferencing it is
 valid. It does not say that the result of dereferencing survives destruction
-of the nullable itself. That distinction does not matter to the three
-value-producing functions, but it is decisive for \tcode{reference_or}.
+of the nullable itself. That distinction is decisive for
+\tcode{reference_or}. It also limits the result type of \tcode{value_or} and
+\tcode{or_invoke} on an rvalue, so that a value result cannot be a view into a
+destroyed payload (see Return type computation).
 
 A nullable can be understood as a view of zero or one element. In a
 \tcode{borrowed_nullable}, it is that element --- the result of dereferencing
@@ -552,6 +554,29 @@ nullable \tcode{T} & alternative \tcode{U} & result \tcode{R} \\
 \tcode{value_or(m, u)} is the library spelling of \tcode{m ? *m : u}; the
 member is \tcode{m ? *m : T(u)}. The result has the type the first
 conditional expression produces.
+
+A prvalue is not enough to rule out dangling. A prvalue of
+\tcode{string_view}, \tcode{span}, or a pointer is still a loan from whatever
+it was made from, and \tcode{common_type_t<string\&\&, string_view>} is
+\tcode{string_view}:
+
+\begin{minted}[fontsize=\small]{c++}
+string_view sv = value_or(optional<string>{"a long string"}, "x"sv);
+                 // ill-formed; it would be a view into a destroyed string
+\end{minted}
+
+No trait says that a type owns what it holds, so the library cannot tell a
+\tcode{string_view} result from a \tcode{long} one. It can tell when the
+payload is about to be destroyed. When the nullable is an rvalue that is not a
+\tcode{borrowed_nullable}, \tcode{value_or} and \tcode{or_invoke} mandate that
+the result is the payload's own type, \tcode{remove_cvref_t<deref_t<T>>},
+which cannot refer into the payload it was moved from. The alternative must
+then convert to the payload type. \tcode{value_or(optional<string>\{\}, "x")}
+is a \tcode{string}, as before, and \tcode{value_or(optional<int>\{\}, 2.0)}
+is now ill-formed and is written with a named nullable or an \tcode{int}
+alternative. An lvalue nullable, or a borrowed one such as \tcode{string*},
+keeps the common type: the view is into an object the caller named, which is
+the usual \tcode{string_view} hazard and not a new one.
 
 \section{Value categories, and what an rvalue nullable means}
 
@@ -861,8 +886,10 @@ destroying a temporary nullable destroys its directly referenced payload.
 
 \textbf{Value-producing functions never dangle by construction.}
 \tcode{value_or}, \tcode{or_invoke}, and \tcode{or_construct} return
-non-reference values; \tcode{or_construct} mandates this even when its result
-type is explicitly selected.
+non-reference values, and the implementation mandates this even when the
+result type is explicitly selected. From an rvalue nullable that is not
+borrowed, \tcode{value_or} and \tcode{or_invoke} return the payload type, so
+the result cannot be a view into a payload that is being destroyed.
 
 These principles are enforced by a negative-compilation test suite in the
 reference implementation: each forbidden combination is a translation unit
@@ -899,8 +926,10 @@ The test suite exercises a matrix:
 \item negative-compilation cases for concept violations, non-reference
   common-reference results, conversion-created temporaries, and temporary
   owning \tcode{optional}, \tcode{expected}, \tcode{unique_ptr}, and
-  \tcode{shared_ptr} wrappers; and for \tcode{or_construct}, an explicitly
-  selected reference result, a payload that cannot be explicitly converted,
+  \tcode{shared_ptr} wrappers; for \tcode{value_or} and \tcode{or_invoke}, a
+  \tcode{string_view} result from a temporary \tcode{optional<string>} and an
+  explicitly selected reference result; and for \tcode{or_construct}, an
+  explicitly selected reference result, a payload that cannot be explicitly converted,
   and fallback arguments that cannot construct the result.
 \end{itemize}
 
@@ -996,6 +1025,9 @@ constexpr auto reference_or(T&& m, U&& u) -> R {
 template <nullable T, class U,
           class R = std::common_type_t<deref_t<T>, U&&>>
 constexpr auto value_or(T&& m, U&& u) -> R {
+    static_assert(!std::is_reference_v<R>);
+    static_assert(borrowed_nullable<T> ||
+                  std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : static_cast<R>(std::forward<U>(u));
 }
@@ -1004,6 +1036,9 @@ template <nullable T, class I,
           class R = std::common_type_t<deref_t<T>,
                                        std::invoke_result_t<I>>>
 constexpr auto or_invoke(T&& m, I&& invocable) -> R {
+    static_assert(!std::is_reference_v<R>);
+    static_assert(borrowed_nullable<T> ||
+                  std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : static_cast<R>(std::forward<I>(invocable)());
 }
@@ -1089,6 +1124,9 @@ while raw and smart pointers copy their referents. Dereferencing an lvalue
 always would make every owning nullable copy a payload that is going away;
 this paper instead follows the rvalue's dereference expression (see Design).
 \tcode{or_construct} rejects an explicitly selected reference result type.
+\tcode{value_or} and \tcode{or_invoke} on an rvalue nullable that is not
+borrowed return the payload type, so a mixed-type call cannot return a view
+into an expiring payload.
 The conversion dangling guards are \emph{Mandates}, so a
 dangling call is diagnosed and not
 removed from the overload set. \tcode{nullable} is a public concept.
@@ -1218,6 +1256,11 @@ template<nullable T, class U>
 Let \tcode{R} be \tcode{common_type_t<@\exposid{deref-t}@<T>, U\&\&>}.
 
 \pnum
+\mandates
+\tcode{borrowed_nullable<T>} is \tcode{true}, or
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
+
+\pnum
 \effects
 Equivalent to:
 \tcode{return bool(m) ? static_cast<R>(*std::forward<T>(m)) :}\newline
@@ -1234,6 +1277,11 @@ template<nullable T, class I>
 \pnum
 Let \tcode{R} be
 \tcode{common_type_t<@\exposid{deref-t}@<T>, invoke_result_t<I>>}.
+
+\pnum
+\mandates
+\tcode{borrowed_nullable<T>} is \tcode{true}, or
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
 
 \pnum
 \effects

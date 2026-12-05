@@ -10,6 +10,8 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -97,6 +99,36 @@ static_assert(
 
 // A raw pointer explicitly models borrowed_nullable, including as an rvalue.
 static_assert(std::is_same_v<decltype(fvo::reference_or(std::declval<int*>(), std::declval<int&>())), int&>);
+
+// ==========================================================================
+// A value result from an rvalue nullable that is not borrowed is the payload
+// type. The alternative converts to it, or the call is ill-formed (see
+// value_or_rvalue_view_fail.test.cpp): a different common type, such as
+// string_view for a string payload, could refer into the expiring payload.
+// ==========================================================================
+
+// An rvalue owning nullable with an alternative whose common type is the
+// payload type is unaffected.
+static_assert(std::is_same_v<decltype(fvo::value_or(std::declval<std::optional<std::string>>(), "x")), std::string>);
+static_assert(
+    std::is_same_v<decltype(fvo::value_or(std::declval<std::optional<std::string>>(), std::declval<const char*>())),
+                   std::string>);
+static_assert(std::is_same_v<decltype(fvo::or_invoke(std::declval<std::optional<std::string>>(),
+                                                     std::declval<const char* (*)()>())),
+                             std::string>);
+
+// An lvalue nullable is borrowed: the view is into an object the caller named.
+static_assert(std::is_same_v<decltype(fvo::value_or(std::declval<std::optional<std::string>&>(),
+                                                    std::declval<std::string_view>())),
+                             std::string_view>);
+static_assert(std::is_same_v<decltype(fvo::or_invoke(std::declval<std::optional<std::string>&>(),
+                                                     std::declval<std::string_view (*)()>())),
+                             std::string_view>);
+
+// A borrowed rvalue does not own its referent, so mixed types still promote.
+static_assert(std::is_same_v<decltype(fvo::value_or(std::declval<int*>(), std::declval<long>())), long>);
+static_assert(std::is_same_v<decltype(fvo::value_or(std::declval<std::string*>(), std::declval<std::string_view>())),
+                             std::string_view>);
 
 // ==========================================================================
 // Bootstrap
