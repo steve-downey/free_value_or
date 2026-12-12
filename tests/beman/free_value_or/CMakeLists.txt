@@ -309,6 +309,29 @@ fvo_add_compile_fail_test(
     "or_construct on an rvalue nullable that is not borrowed must return the payload type"
 )
 
+# A result type that lends may not be made from a fallback that is a
+# temporary of a class type that does not.
+fvo_add_compile_fail_test(
+    fvo.fail.value_or_temporary_alternative
+    value_or_temporary_alternative_fail.test.cpp
+    "value_or's result type lends, and the alternative is a temporary that does not"
+)
+fvo_add_compile_fail_test(
+    fvo.fail.or_invoke_temporary_alternative
+    or_invoke_temporary_alternative_fail.test.cpp
+    "or_invoke's result type lends, and the invocable returns a temporary that does not"
+)
+fvo_add_compile_fail_test(
+    fvo.fail.or_construct_temporary_argument
+    or_construct_temporary_argument_fail.test.cpp
+    "or_construct's result type lends, and an argument is a temporary that does not"
+)
+fvo_add_compile_fail_test(
+    fvo.fail.or_construct_initlist_lender
+    or_construct_initlist_lender_fail.test.cpp
+    "or_construct's result type lends, and an initializer_list's array is a temporary"
+)
+
 # R is a defaulted template parameter a caller can name; a reference there
 # would bypass every check reference_or makes.
 fvo_add_compile_fail_test(
