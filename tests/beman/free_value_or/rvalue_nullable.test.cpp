@@ -130,6 +130,23 @@ static_assert(std::is_same_v<decltype(fvo::value_or(std::declval<int*>(), std::d
 static_assert(std::is_same_v<decltype(fvo::value_or(std::declval<std::string*>(), std::declval<std::string_view>())),
                              std::string_view>);
 
+// or_construct names its result type, so the same mandate applies to Ret (see
+// or_construct_rvalue_view_fail.test.cpp). A decltype does not instantiate the
+// body, so these are run in the test case below.
+TEST_CASE("or_construct keeps an explicit Ret where the payload cannot expire", "[rvalue][or_construct]") {
+    using namespace std::literals;
+    // An rvalue owning nullable, with Ret the payload type.
+    CHECK(fvo::or_construct<std::string>(std::optional<std::string>{}, "x") == "x");
+    // An lvalue nullable: the view is into an object the caller named.
+    const std::optional<std::string> named{"a long string, not in the small buffer"};
+    CHECK(fvo::or_construct<std::string_view>(named, "x") == "a long string, not in the small buffer"sv);
+    // A borrowed rvalue does not own its referent.
+    int i = 4;
+    CHECK(fvo::or_construct<long>(&i, 0L) == 4L);
+    std::string s{"another string, also not in the small buffer"};
+    CHECK(fvo::or_construct<std::string_view>(&s, "x") == "another string, also not in the small buffer"sv);
+}
+
 // ==========================================================================
 // Bootstrap
 // ==========================================================================
