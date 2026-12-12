@@ -180,6 +180,9 @@ template <
 constexpr R beman::free_value_or::or_construct(T&& m, Args&&... args) {
     static_assert(!std::is_reference_v<R>, "or_construct requires a non-reference result type");
     static_assert(std::is_constructible_v<R, Args...>, "or_construct requires is_constructible_v<R, Args...>");
+    static_assert(beman::free_value_or::detail::value_result_cannot_outlive_v<R, T>,
+                  "or_construct on an rvalue nullable that is not borrowed must return the payload type; name the "
+                  "nullable or leave Ret as the payload type");
     static_assert(beman::free_value_or::detail::explicitly_convertible_from_deref_v<R, T>,
                   "or_construct requires static_cast<R>(*m) to be well-formed");
     return bool(m) ? static_cast<R>(*std::forward<T>(m)) : R(std::forward<Args>(args)...);
@@ -195,6 +198,9 @@ constexpr R beman::free_value_or::or_construct(T&& m, std::initializer_list<E> i
     static_assert(!std::is_reference_v<R>, "or_construct requires a non-reference result type");
     static_assert(std::is_constructible_v<R, std::initializer_list<E>&, Args...>,
                   "or_construct requires is_constructible_v<R, initializer_list<E>&, Args...>");
+    static_assert(beman::free_value_or::detail::value_result_cannot_outlive_v<R, T>,
+                  "or_construct on an rvalue nullable that is not borrowed must return the payload type; name the "
+                  "nullable or leave Ret as the payload type");
     static_assert(beman::free_value_or::detail::explicitly_convertible_from_deref_v<R, T>,
                   "or_construct requires static_cast<R>(*m) to be well-formed");
     return bool(m) ? static_cast<R>(*std::forward<T>(m)) : R(il, std::forward<Args>(args)...);

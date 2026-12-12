@@ -44,8 +44,8 @@
 \begin{itemize}
 \item \textbf{R2}
   \begin{itemize}
-  \item \tcode{value_or} and \tcode{or_invoke} on an rvalue nullable that is
-    not a \tcode{borrowed_nullable} mandate that the result is the payload's
+  \item \tcode{value_or}, \tcode{or_invoke} and \tcode{or_construct} on an
+    rvalue nullable that is not a \tcode{borrowed_nullable} mandate that the result is the payload's
     own type. A mixed-type common type such as \tcode{string_view} could be a
     view into a payload destroyed at the end of the full-expression. Lvalue
     and borrowed nullables keep the mixed common type.
@@ -609,7 +609,8 @@ string_view sv = value_or(optional<string>{"a long string"}, "x"sv);
 No trait says that a type owns what it holds, so the library cannot tell a
 \tcode{string_view} result from a \tcode{long} one. It can tell when the
 payload is about to be destroyed. When the nullable is an rvalue that is not a
-\tcode{borrowed_nullable}, \tcode{value_or} and \tcode{or_invoke} mandate that
+\tcode{borrowed_nullable}, \tcode{value_or}, \tcode{or_invoke} and
+\tcode{or_construct} mandate that
 the result is the payload's own type, \tcode{remove_cvref_t<deref_t<T>>},
 which cannot refer into the payload it was moved from. The alternative must
 then convert to the payload type. \tcode{value_or(optional<string>\{\}, "x")}
@@ -929,8 +930,8 @@ destroying a temporary nullable destroys its directly referenced payload.
 \tcode{value_or}, \tcode{or_invoke}, and \tcode{or_construct} return
 non-reference values, and the implementation mandates this even when the
 result type is explicitly selected. From an rvalue nullable that is not
-borrowed, \tcode{value_or} and \tcode{or_invoke} return the payload type, so
-the result cannot be a view into a payload that is being destroyed.
+borrowed, \tcode{value_or}, \tcode{or_invoke} and \tcode{or_construct} return
+the payload type, so the result cannot be a view into a payload that is being destroyed.
 
 These principles are enforced by a negative-compilation test suite in the
 reference implementation: each forbidden combination is a translation unit
@@ -1091,6 +1092,8 @@ constexpr R or_construct(T&& m, Args&&... args) {
     static_assert(!std::is_reference_v<R>);
     static_assert(std::is_constructible_v<R, Args...>);
     static_assert(requires { static_cast<R>(*std::declval<T>()); });
+    static_assert(borrowed_nullable<T> ||
+                  std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : R(std::forward<Args>(args)...);
 }
@@ -1104,6 +1107,8 @@ constexpr R or_construct(T&& m, std::initializer_list<E> il,
     static_assert(
         std::is_constructible_v<R, std::initializer_list<E>&, Args...>);
     static_assert(requires { static_cast<R>(*std::declval<T>()); });
+    static_assert(borrowed_nullable<T> ||
+                  std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : R(il, std::forward<Args>(args)...);
 }
@@ -1165,8 +1170,8 @@ while raw and smart pointers copy their referents. Dereferencing an lvalue
 always would make every owning nullable copy a payload that is going away;
 this paper instead follows the rvalue's dereference expression (see Design).
 \tcode{or_construct} rejects an explicitly selected reference result type.
-\tcode{value_or} and \tcode{or_invoke} on an rvalue nullable that is not
-borrowed return the payload type, so a mixed-type call cannot return a view
+\tcode{value_or}, \tcode{or_invoke} and \tcode{or_construct} on an rvalue
+nullable that is not borrowed return the payload type, so a mixed-type call cannot return a view
 into an expiring payload.
 The conversion dangling guards are \emph{Mandates}, so a
 dangling call is diagnosed and not
@@ -1346,8 +1351,10 @@ remove_cvref_t<@\exposid{deref-t}@<T>>, Ret>}.
 \pnum
 \mandates
 \tcode{is_reference_v<R>} is \tcode{false},
-\tcode{is_constructible_v<R, Args...>} is \tcode{true}, and the expression
-\tcode{static_cast<R>(*declval<T>())} is well-formed.
+\tcode{is_constructible_v<R, Args...>} is \tcode{true}, the expression
+\tcode{static_cast<R>(*declval<T>())} is well-formed, and
+\tcode{borrowed_nullable<T>} is \tcode{true} or
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
 
 \pnum
 \effects
@@ -1372,7 +1379,9 @@ remove_cvref_t<@\exposid{deref-t}@<T>>, Ret>}.
 \mandates
 \tcode{is_reference_v<R>} is \tcode{false},
 \tcode{is_constructible_v<R, initializer_list<E>\&, Args...>} is \tcode{true},
-and the expression \tcode{static_cast<R>(*declval<T>())} is well-formed.
+the expression \tcode{static_cast<R>(*declval<T>())} is well-formed, and
+\tcode{borrowed_nullable<T>} is \tcode{true} or
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
 
 \pnum
 \effects
@@ -1701,8 +1710,8 @@ wording feedback carried through that paper.
 
 \begin{itemize}
 \item \textbf{R2} draft --- Closes a lifetime gap in the value-producing
-  functions: from a temporary owning nullable, \tcode{value_or} and
-  \tcode{or_invoke} return the payload type. States what
+  functions: from a temporary owning nullable, \tcode{value_or},
+  \tcode{or_invoke} and \tcode{or_construct} return the payload type. States what
   \tcode{borrowed_nullable} does and does not guarantee. See Changes Since
   Last Version.
 \item \textbf{R1} 2026-10-23 --- Unified with \cite{P3413R0} following LEWG's
