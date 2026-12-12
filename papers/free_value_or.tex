@@ -49,6 +49,13 @@
     own type. A mixed-type common type such as \tcode{string_view} could be a
     view into a payload destroyed at the end of the full-expression. Lvalue
     and borrowed nullables keep the mixed common type.
+  \item A result whose type declares that it lends, by
+    \tcode{enable_borrowed_range} or \tcode{enable_borrowed_nullable}, may
+    not be made from a fallback that is a temporary of a class type that does
+    not: the alternative of \tcode{value_or}, what the invocable of
+    \tcode{or_invoke} returns, and the arguments of \tcode{or_construct}.
+    \tcode{value_or(optional<string_view>\{\}, string("x"))} would be a view
+    into a destroyed string.
   \item The reference implementation rejects an explicitly named reference
     result for \tcode{value_or} and \tcode{or_invoke}, as it already did for
     \tcode{or_construct}.
@@ -620,6 +627,31 @@ alternative. An lvalue nullable, or a borrowed one such as \tcode{string*},
 keeps the common type: the view is into an object the caller named, which is
 the usual \tcode{string_view} hazard and not a new one.
 
+The fallback has the same hazard from the other side. With a
+\tcode{string_view} payload and a temporary \tcode{string} alternative, the
+common type is \tcode{string_view}, and the result is a view into the
+alternative:
+
+\begin{minted}[fontsize=\small]{c++}
+optional<string_view> o;
+string_view sv = value_or(o, string("x"));
+                 // ill-formed; it would be a view into a destroyed string
+\end{minted}
+
+Here the payload type is no test, since the result is the payload type. The
+test is the one Ranges makes: a type declares that it lends by
+\tcode{enable_borrowed_range}, or here also by
+\tcode{enable_borrowed_nullable}. A result whose type declares that it lends
+may not be made from a temporary of a class type that does not. The rule
+applies to the alternative of \tcode{value_or}, to what the invocable of
+\tcode{or_invoke} returns, and to each constructor argument of
+\tcode{or_construct}. A named alternative, a temporary that itself lends such
+as a \tcode{string_view}, and a temporary of a non-class type such as a
+pointer and a length, are kept. An \tcode{initializer_list} refers to an array
+that ends with the full-expression, so \tcode{or_construct} with one refuses
+a result type that lends. A view type that declares nothing is not caught,
+as in Ranges.
+
 \section{Value categories, and what an rvalue nullable means}
 
 The value category of the nullable reaches its payload. \tcode{deref_t<T>}
@@ -932,6 +964,8 @@ non-reference values, and the implementation mandates this even when the
 result type is explicitly selected. From an rvalue nullable that is not
 borrowed, \tcode{value_or}, \tcode{or_invoke} and \tcode{or_construct} return
 the payload type, so the result cannot be a view into a payload that is being destroyed.
+A result whose type declares that it lends is not made from a temporary
+fallback whose type does not.
 
 These principles are enforced by a negative-compilation test suite in the
 reference implementation: each forbidden combination is a translation unit
@@ -1047,6 +1081,19 @@ inline constexpr bool enable_borrowed_nullable<std::optional<T&>> = true;
 template <class T, class E>
 inline constexpr bool enable_borrowed_nullable<std::expected<T&, E>> = true;
 
+template <class X>
+inline constexpr bool declares_lending =
+    std::ranges::enable_borrowed_range<std::remove_cv_t<X>> ||
+    enable_borrowed_nullable<std::remove_cv_t<X>>;
+
+// A result that lends is not made from a temporary of a class type that
+// does not.
+template <class R, class S>
+inline constexpr bool fallback_cannot_outlive =
+    !declares_lending<R> || std::is_lvalue_reference_v<S> ||
+    !std::is_class_v<std::remove_cvref_t<S>> ||
+    declares_lending<std::remove_cvref_t<S>>;
+
 // The type *m yields, carrying the value category of the nullable through
 // to its payload.  Exposition only in the wording.
 template <class T>
@@ -1070,6 +1117,7 @@ constexpr auto value_or(T&& m, U&& u) -> R {
     static_assert(!std::is_reference_v<R>);
     static_assert(borrowed_nullable<T> ||
                   std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
+    static_assert(fallback_cannot_outlive<R, U>);
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : static_cast<R>(std::forward<U>(u));
 }
@@ -1081,6 +1129,7 @@ constexpr auto or_invoke(T&& m, I&& invocable) -> R {
     static_assert(!std::is_reference_v<R>);
     static_assert(borrowed_nullable<T> ||
                   std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
+    static_assert(fallback_cannot_outlive<R, std::invoke_result_t<I>>);
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : static_cast<R>(std::forward<I>(invocable)());
 }
@@ -1094,6 +1143,7 @@ constexpr R or_construct(T&& m, Args&&... args) {
     static_assert(requires { static_cast<R>(*std::declval<T>()); });
     static_assert(borrowed_nullable<T> ||
                   std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
+    static_assert((fallback_cannot_outlive<R, Args> && ...));
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : R(std::forward<Args>(args)...);
 }
@@ -1109,6 +1159,8 @@ constexpr R or_construct(T&& m, std::initializer_list<E> il,
     static_assert(requires { static_cast<R>(*std::declval<T>()); });
     static_assert(borrowed_nullable<T> ||
                   std::is_same_v<R, std::remove_cvref_t<deref_t<T>>>);
+    static_assert(!declares_lending<R>);
+    static_assert((fallback_cannot_outlive<R, Args> && ...));
     return bool(m) ? static_cast<R>(*std::forward<T>(m))
                    : R(il, std::forward<Args>(args)...);
 }
@@ -1266,6 +1318,22 @@ object of type \tcode{T} cannot invalidate the result of dereferencing that
 object. Such a specialization shall be usable in constant expressions and
 have type \tcode{const bool}.
 
+\pnum
+For a type \tcode{X}, let \tcode{@\exposid{declares-lending}@<X>} be
+\tcode{ranges::enable_borrowed_range<remove_cv_t<X>> ||
+enable_borrowed_nullable<remove_cv_t<X>>}.
+For types \tcode{R} and \tcode{S}, let \tcode{@\exposid{fallback-cannot-outlive}@<R, S>} be
+\tcode{true} if \tcode{@\exposid{declares-lending}@<R>} is \tcode{false},
+\tcode{is_lvalue_reference_v<S>} is \tcode{true},
+\tcode{is_class_v<remove_cvref_t<S>>} is \tcode{false}, or
+\tcode{@\exposid{declares-lending}@<remove_cvref_t<S>>} is \tcode{true};
+otherwise \tcode{false}.
+\begin{note}
+A result whose type lends may not be made from a temporary of a class type
+that does not: a \tcode{string_view} into a temporary \tcode{string} is a view
+into an object destroyed at the end of the full-expression.
+\end{note}
+
 \begin{itemdescr}
 \begin{codeblock}
 template<nullable T, class U>
@@ -1303,8 +1371,9 @@ Let \tcode{R} be \tcode{common_type_t<@\exposid{deref-t}@<T>, U\&\&>}.
 
 \pnum
 \mandates
-\tcode{borrowed_nullable<T>} is \tcode{true}, or
-\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
+\tcode{borrowed_nullable<T>} is \tcode{true} or
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true},
+and \tcode{@\exposid{fallback-cannot-outlive}@<R, U>} is \tcode{true}.
 
 \pnum
 \effects
@@ -1326,8 +1395,9 @@ Let \tcode{R} be
 
 \pnum
 \mandates
-\tcode{borrowed_nullable<T>} is \tcode{true}, or
-\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
+\tcode{borrowed_nullable<T>} is \tcode{true} or
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true},
+and \tcode{@\exposid{fallback-cannot-outlive}@<R, invoke_result_t<I>>} is \tcode{true}.
 
 \pnum
 \effects
@@ -1352,9 +1422,10 @@ remove_cvref_t<@\exposid{deref-t}@<T>>, Ret>}.
 \mandates
 \tcode{is_reference_v<R>} is \tcode{false},
 \tcode{is_constructible_v<R, Args...>} is \tcode{true}, the expression
-\tcode{static_cast<R>(*declval<T>())} is well-formed, and
+\tcode{static_cast<R>(*declval<T>())} is well-formed,
 \tcode{borrowed_nullable<T>} is \tcode{true} or
-\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true},
+and \tcode{(@\exposid{fallback-cannot-outlive}@<R, Args> \&\& ...)} is \tcode{true}.
 
 \pnum
 \effects
@@ -1379,9 +1450,11 @@ remove_cvref_t<@\exposid{deref-t}@<T>>, Ret>}.
 \mandates
 \tcode{is_reference_v<R>} is \tcode{false},
 \tcode{is_constructible_v<R, initializer_list<E>\&, Args...>} is \tcode{true},
-the expression \tcode{static_cast<R>(*declval<T>())} is well-formed, and
+the expression \tcode{static_cast<R>(*declval<T>())} is well-formed,
 \tcode{borrowed_nullable<T>} is \tcode{true} or
-\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true}.
+\tcode{is_same_v<R, remove_cvref_t<@\exposid{deref-t}@<T>>>} is \tcode{true},
+\tcode{@\exposid{declares-lending}@<R>} is \tcode{false}, and
+\tcode{(@\exposid{fallback-cannot-outlive}@<R, Args> \&\& ...)} is \tcode{true}.
 
 \pnum
 \effects
@@ -1711,7 +1784,8 @@ wording feedback carried through that paper.
 \begin{itemize}
 \item \textbf{R2} draft --- Closes a lifetime gap in the value-producing
   functions: from a temporary owning nullable, \tcode{value_or},
-  \tcode{or_invoke} and \tcode{or_construct} return the payload type. States what
+  \tcode{or_invoke} and \tcode{or_construct} return the payload type, and a
+  result that lends is not made from a temporary fallback that does not. States what
   \tcode{borrowed_nullable} does and does not guarantee. See Changes Since
   Last Version.
 \item \textbf{R1} 2026-10-23 --- Unified with \cite{P3413R0} following LEWG's
